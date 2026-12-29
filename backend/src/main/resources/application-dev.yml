@@ -6,8 +6,8 @@ spring:
         format_sql: true
 
 jwt:
-  # Chave usada APENAS em desenvolvimento local. Em produção, use JWT_SECRET via variável de ambiente.
-  secret: "dev-only-jwt-secret-key-change-in-production-32c"
+  # Chave usada APENAS em desenvolvimento local. Em Base64, como a de produção (JWT_SECRET).
+  secret: "c29tZW50ZS1kZXNlbnZvbHZpbWVudG8tbG9jYWwtdHJvcXVlLWVtLXByb2R1Y2Fv"
 
 springdoc:
   api-docs:
