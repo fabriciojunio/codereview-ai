@@ -1,12 +1,22 @@
 package com.fabriciojunio.codereview.security;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jose.CompressionAlgorithm;
+import com.nimbusds.jose.EncryptionMethod;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWEAlgorithm;
+import com.nimbusds.jose.JWEHeader;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.DirectEncrypter;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.EncryptedJWT;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.PlainJWT;
+import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import javax.crypto.SecretKey;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Date;
 
@@ -46,15 +56,55 @@ class JwtProviderTest {
 
     @Test
     @DisplayName("recusa token assinado com outra chave")
-    void recusa_assinatura_de_outra_chave() {
-        SecretKey chaveDoAtacante = Keys.hmacShaKeyFor(Decoders.BASE64.decode(OUTRO_SEGREDO));
-        String forjado = Jwts.builder()
-                .subject("atacante@fora.com")
-                .expiration(new Date(System.currentTimeMillis() + 60_000))
-                .signWith(chaveDoAtacante)
-                .compact();
+    void recusa_assinatura_de_outra_chave() throws JOSEException {
+        String forjado = assinado(JWSAlgorithm.HS256, OUTRO_SEGREDO, claimsValidas());
 
         assertThat(provider.validateToken(forjado)).isFalse();
+    }
+
+    @Test
+    @DisplayName("recusa token sem assinatura (alg none)")
+    void recusa_token_sem_assinatura() {
+        assertThat(provider.validateToken(new PlainJWT(claimsValidas()).serialize())).isFalse();
+    }
+
+    @Test
+    @DisplayName("recusa outro algoritmo mesmo com a chave certa")
+    void recusa_outro_algoritmo() throws JOSEException {
+        String comHs384 = assinado(JWSAlgorithm.HS384, SEGREDO, claimsValidas());
+
+        assertThat(provider.validateToken(comHs384)).isFalse();
+    }
+
+    @Test
+    @DisplayName("recusa token cifrado e comprimido, mesmo com a chave certa")
+    void recusa_token_cifrado() throws JOSEException {
+        byte[] chave = Arrays.copyOf(Base64.getDecoder().decode(SEGREDO), 32);
+        var cifrado = new EncryptedJWT(
+                new JWEHeader.Builder(JWEAlgorithm.DIR, EncryptionMethod.A256GCM)
+                        .compressionAlgorithm(CompressionAlgorithm.DEF).build(),
+                claimsValidas());
+        cifrado.encrypt(new DirectEncrypter(chave));
+
+        assertThat(provider.validateToken(cifrado.serialize())).isFalse();
+    }
+
+    @Test
+    @DisplayName("recusa token assinado, mas sem validade ou sem dono")
+    void recusa_token_sem_campos_obrigatorios() throws JOSEException {
+        var semValidade = new JWTClaimsSet.Builder().subject("maria@empresa.com").build();
+        var semDono = new JWTClaimsSet.Builder().expirationTime(daquiAUmMinuto()).build();
+
+        assertThat(provider.validateToken(assinado(JWSAlgorithm.HS256, SEGREDO, semValidade))).isFalse();
+        assertThat(provider.validateToken(assinado(JWSAlgorithm.HS256, SEGREDO, semDono))).isFalse();
+    }
+
+    @Test
+    @DisplayName("não sobe com chave menor que 256 bits")
+    void recusa_chave_curta() {
+        String curta = Base64.getEncoder().encodeToString("curta".getBytes());
+
+        assertThatThrownBy(() -> new JwtProvider(curta, 1_000L)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -104,5 +154,20 @@ class JwtProviderTest {
         assertThat(provider.validateToken(primeiro)).isTrue();
         assertThat(provider.validateToken(segundo)).isTrue();
         assertThat(provider.extractEmail(segundo)).isEqualTo("maria@empresa.com");
+    }
+
+    private static Date daquiAUmMinuto() {
+        return new Date(System.currentTimeMillis() + 60_000);
+    }
+
+    private static JWTClaimsSet claimsValidas() {
+        return new JWTClaimsSet.Builder().subject("atacante@fora.com").expirationTime(daquiAUmMinuto()).build();
+    }
+
+    private static String assinado(JWSAlgorithm algoritmo, String segredo, JWTClaimsSet claims)
+            throws JOSEException {
+        var token = new SignedJWT(new JWSHeader(algoritmo), claims);
+        token.sign(new MACSigner(Base64.getDecoder().decode(segredo)));
+        return token.serialize();
     }
 }

@@ -7,6 +7,16 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não Lançado]
 
+### Segurança (28/12/2026)
+- Spring Boot 4.1.4, que fecha duas falhas críticas (Tomcat embutido e
+  `spring-boot-security`) e uma média no `spring-security-web`
+- Token de acesso emitido e conferido pelo `nimbus-jose-jwt` no lugar do jjwt,
+  que tem uma falha de descompressão sem correção publicada (GHSA-j78m). Só
+  HS256 é aceito; token sem assinatura, cifrado, sem dono ou sem validade é
+  recusado. Quem estiver com sessão aberta entra de novo uma vez
+- A chave de desenvolvimento local passa a ser Base64 válido: a antiga impedia
+  o perfil `dev` de subir
+
 ### Segurança (30/10/2026)
 - Spring Boot 3.3.13 para 4.1.2. A linha 3.x parou de receber correção em
   junho de 2026 e o Dependency-Check acusava dezenas de CVEs no Spring, no
